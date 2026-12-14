@@ -1,0 +1,282 @@
+\documentclass{article}
+\usepackage[utf8]{inputenc}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath}
+\usepackage{amsthm}
+% Package for making turing machine diagrams %
+\usepackage{tikz}
+\usetikzlibrary{chains,fit,shapes}
+% Packages for algorithms %
+\usepackage{algorithm}
+\usepackage{algorithmic}
+% Package which has the nice looking empty set symbol (\varnothing)
+\usepackage{amssymb}
+% Package with the ceiling function
+%\usepackage{mathtools}
+%\DeclarePairedDelimiter{\ceil}{\lceil}{\rceil}
+\usepackage{braket}
+\usepackage{amsmath} 
+\usepackage{amsfonts}
+\usepackage{amssymb}
+\usepackage{comment}
+\usepackage{mathtools}
+\DeclarePairedDelimiter{\ceil}{\lceil}{\rceil}
+\usepackage{bm}
+
+\usepackage{biblatex}
+\addbibresource{bibliography.bib}
+
+% Makes table of contents links clickable in pdf readers
+\usepackage[colorlinks=true, linkcolor=blue, urlcolor=blue, citecolor=blue]{hyperref}
+
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}[section]
+\newtheorem{problem}{Problem}
+
+\theoremstyle{plain}
+\newtheorem{example}{Example}[section]
+\newtheorem{exercise}{Exercise}[section]
+
+\theoremstyle{plain}
+\newtheorem{fact}{Fact}[section]
+\newtheorem{lemma}{Lemma}[section]
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{corollary}{Corollary}[section]
+\newtheorem{claim}{Claim}[section]
+
+\title{The PCP Theorem, Hardness of Approximation, and Portfolio Optimization}
+\author{Colin McKay}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\tableofcontents
+
+\newpage
+
+\section{Introduction}
+
+I begin this paper by introducing the PCP theorem through a proof-checking example involving Arthur and Merlin, adapted from Ryan O'Donnell's lecture at Carnegie Mellon \cite{odonnell2020pcp}. Merlin supplies a proof, and Arthur checks only a few randomly chosen bits. The connection to approximation comes from the gap between how often a correct proof passes and how often a proposed proof can pass for a false claim. I use this idea to study a question about selecting assets in a portfolio. Given a covariance matrix and a portfolio size $k$, can a polynomial-time algorithm always select $k$ assets whose equal-weight portfolio has variance within $1\%$ of the minimum among all such portfolios?
+
+After stating the PCP theorem, I reproduce the proof of a known corollary: it is NP-hard to distinguish a system of constraints that can all be satisfied from one in which every assignment satisfies at most half. Chleb\'{i}k and Chleb\'{i}kov\'{a} use a related gap to prove a hardness bound for Maximum Independent Set on $4$-regular graphs \cite{chlebik2006bounded}. Their bound gives me a target for the portfolio proof. Unless $\mathrm{P}=\mathrm{NP}$, no deterministic polynomial-time algorithm can always find an independent set at least $47/48$ as large as a maximum one on these graphs.
+
+The link to portfolio optimization comes from Ebrahimi, Amini, and Liu's proof that finding an exact minimum-variance portfolio of $k$ assets is $\mathrm{NP}$-hard \cite{ebrahimi2026clustering}. They represent vertices as assets and assign positive covariance to each pair whose vertices are missing an edge. A $k$-clique therefore gives an equal-weight portfolio with no covariance penalty. Even one missing edge raises variance above the minimum attained by a clique. However, this increase can be much less than $1\%$, a difference that might be negligible to investors who only need a portfolio very close to the minimum variance. 
+
+My contribution is to combine the graph bound of Chlebík and Chlebíková with the graph-to-portfolio construction I learned from Ebrahimi, Amini, and Liu. I assign positive covariance to adjacent vertices, so every edge among the selected vertices adds to portfolio variance. I show that a portfolio algorithm with a $1\%$ guarantee would let me recover an independent set more than $47/48$ as large as a maximum one, contradicting the graph bound. Thus, unless $\mathrm{P}=\mathrm{NP}$, no deterministic polynomial-time algorithm can always select $k$ equally weighted assets within $1\%$ of minimum variance.
+
+\section{Understanding the PCP Theorem}
+
+Suppose Merlin tells Arthur that he has a billion-bit proof of the Riemann hypothesis. How much of the proof must Arthur read to check Merlin's claim? One incorrect deduction could invalidate the argument, and sampling a few lines would be unlikely to find it. The probabilistically checkable proofs (PCP) theorem says that Arthur can ask Merlin to encode the proof in a different form. If a valid proof within the length bound exists, Merlin can supply an encoding that passes every check. If no such proof exists, Arthur can use randomness to choose just a constant number of proof bits to read and still reject whatever Merlin supplies with probability at least $1/2$. O'Donnell illustrates this idea using graph coloring
+\cite{odonnell2020pcp}.
+
+\subsection{Checking a Proof by Sampling Edges of a 3-Coloring}
+
+Fix a formal proof system, perhaps Lean, and a length bound. Build a Boolean circuit $C$ that takes a candidate proof (padded to the bound) and outputs $1$ exactly when it is a valid proof of the Riemann hypothesis in that system. A valid proof within the bound exists if and only if $C\in\mathrm{CIRCUIT\text{-}SAT}$. Arthur uses a polynomial-time reduction to turn $C$ into a graph $G$. Merlin supplies a table giving one of three colors to each vertex. Once Merlin has fixed the table, Arthur samples an edge uniformly at random, looks up the two endpoint colors, and accepts if they differ.
+
+Why should one edge reveal anything about an entire proof? In ordinary $3$-coloring, the requirement is that every edge be \emph{bichromatic}, meaning that its endpoints have different colors. A graph could fail to be $3$-colorable even though some coloring violates just one edge. A random check would then catch that coloring with probability only $1/|E(G)|$. The PCP reduction gives a stronger guarantee. In \emph{Max-$3$-Coloring}, let $\mathrm{OPT}(G)$ be the greatest fraction of bichromatic edges attainable by any assignment of three colors. The graph-coloring form of the PCP theorem gives an absolute constant $\varepsilon_0>0$ and a reduction with the following guarantees \cite{odonnell2020pcp}.
+\begin{align*}
+    C\in\mathrm{CIRCUIT\text{-}SAT}
+        &\iff \mathrm{OPT}(G)=1,\\
+    C\notin\mathrm{CIRCUIT\text{-}SAT}
+        &\iff \mathrm{OPT}(G)\leq 1-\varepsilon_0.
+\end{align*}
+Thus a valid bounded proof gives a coloring that passes every edge check. If no valid bounded proof exists, every coloring leaves at least an $\varepsilon_0$ fraction of edges monochromatic. For a fixed submitted table, the probability that $t$ independent checks all miss those edges is at most $(1-\varepsilon_0)^t$. Since $\varepsilon_0$ is independent of the graph size, a constant number of checks brings this probability below $1/2$, however large the graph becomes.
+
+\subsection{The PCP Verifier and the PCP Theorem}
+
+\begin{definition}[PCP verifier]\label{def:pcp-verifier}
+A PCP verifier for a language $L$ is a randomized polynomial-time algorithm $V$ that receives an input $x$ of length $n$ and has random access to a proposed binary proof $\pi$. The proof is fixed before the verifier draws its uniform random string $r$. Write $V^\pi(x,r)=1$ if it accepts. A verifier with randomness bound $R(n)$ and query bound $q(n)$ uses at most $R(n)$ random bits and inspects at most $q(n)$ bits of $\pi$. We require
+\begin{align*}
+    \text{(completeness)} \quad x\in L &\implies \exists\,\pi \quad
+        \Pr_r[V^\pi(x,r)=1]=1
+        ,\\
+    \text{(soundness)} \quad x\notin L &\implies \forall\,\pi \quad
+        \Pr_r[V^\pi(x,r)=1]\leq \tfrac12
+        .
+\end{align*}
+\end{definition}
+
+\begin{theorem}[PCP theorem {\cite{aroraBarak2009}}]\label{thm:pcp-verifier}
+A language belongs to $\mathrm{NP}$ if and only if it has a PCP verifier with $R(n)=O(\log n)$ random bits and $q=O(1)$ proof queries. In standard notation,
+\[
+    \mathrm{NP}=\mathrm{PCP}(\log n,1).
+\]
+The verifier may be taken to be nonadaptive, meaning that the input and the random string determine all query locations before any proof bits are read.
+\end{theorem}
+
+In the coloring example, the table is the proof, the random choices select the edges, and the queries read the endpoint colors. Since the graph has polynomially many edges in the input length $n$, an edge index takes $O(\log n)$ bits to specify. Each check reads just two endpoint colors, each encoded in two bits. A constant number of checks therefore still uses only $O(1)$ proof queries. The same reasoning that lets Arthur detect errors also makes the theorem useful for approximation. An algorithm that reliably colors almost all edges on a perfectly colorable graph could distinguish the two cases if its error were smaller than $\varepsilon_0$.
+
+\section{From a PCP Verifier to an Approximation Gap}
+\label{sec:pcp-gap}
+We apply Theorem~\ref{thm:pcp-verifier} to $\mathrm{SAT}$ using the construction of Arora and Barak~\cite[Sec.~11.3.1, p.~245]{aroraBarak2009}. Fix a nonadaptive PCP verifier $V$ for $\mathrm{SAT}$. On input $\varphi$ of length $n$, let $R(n)$ be its random-string length and $q$ its constant query bound. We will turn each possible random check into a Boolean constraint. The fraction of constraints satisfied by an assignment will then equal the probability that the verifier accepts the corresponding proof.
+
+\begin{definition}\label{def:constraint-optimum}
+A Boolean constraint specifies which combinations of values for its variables are allowed. Given a list $C$ of such constraints, let $\mathrm{OPT}(C)$ be the largest fraction that can be satisfied by one assignment to all the variables. 
+\end{definition}
+
+\begin{corollary}[Hardness of the constraint gap]\label{cor:constraint-gap}
+For some constant $q$, it is NP-hard to distinguish the following two cases, even when each constraint involves at most $q$ variables:
+\begin{enumerate}
+    \item \textbf{YES.} $\mathrm{OPT}(C)=1$.
+    \item \textbf{NO.} $\mathrm{OPT}(C)\leq 1/2$.
+\end{enumerate}
+The input is promised to fall into one of these two cases. The interval between $1/2$ and $1$ is the \emph{gap}: an algorithm for this promise problem may give either answer on an instance whose optimum falls strictly inside that interval.
+\end{corollary}
+
+\begin{proof}
+We give a polynomial-time reduction from $\mathrm{SAT}$. Given a formula $\varphi$, enumerate every possible random string for $V$. For each proof location $i$ that the verifier can read, introduce one Boolean variable $y_i$. Its value represents the bit written at location $i$ of a single proposed proof.
+
+For each random string $r$, create one constraint $C_r$. If the verifier reads locations $i_1,\ldots,i_t$ on this string, where $t\leq q$, the constraint uses the variables $y_{i_1},\ldots,y_{i_t}$. A tuple of answers is allowed exactly when the verifier accepts $\varphi$ on random string $r$ after reading those answers. Whenever two checks read the same proof location $i$, both constraints use the same variable $y_i$. This forces the assignment to give a consistent answer across checks.
+
+The resulting list $C$ has $M=2^{R(n)}$ entries. Since $R(n)=O(\log n)$, $M$ is polynomial in $n$. For each entry we can construct its truth table by simulating the verifier on at most $2^q$ possible local assignments. Each simulation takes polynomial time, and $2^q$ is a constant. Thus the entire construction takes polynomial time.
+
+Now fix any assignment $a$ to the variables and form a proof $\pi_a$ by writing $a(y_i)$ at each queried location $i$. All other proof bits can be chosen arbitrarily. By construction, $a$ satisfies $C_r$ exactly when $V^{\pi_a}(\varphi,r)=1$. Since the $M$ random strings are equally likely, we obtain
+\[
+    \frac{\bigl|\{r : a\mbox{ satisfies } C_r\}\bigr|}{M}
+    = \Pr_r\bigl[V^{\pi_a}(\varphi,r)=1\bigr].
+\]
+We count one constraint per random string, even if two strings produce identical checks. Conversely, every proof induces an assignment by giving $y_i$ the bit at location $i$. Maximizing over assignments therefore gives
+\[
+    \mathrm{OPT}(C)=\max_{\pi}\Pr_r[V^\pi(\varphi,r)=1].
+\]
+
+If $\varphi$ is satisfiable, completeness gives a proof accepted with probability $1$, so its assignment satisfies all $M$ constraints. If $\varphi$ is unsatisfiable, soundness bounds every proof's acceptance probability by $1/2$, so every assignment satisfies at most $M/2$ constraints. An algorithm distinguishing the two promised cases would therefore decide whether $\varphi$ is satisfiable. Since $\mathrm{SAT}$ is NP-hard, the corollary follows.
+\end{proof}
+
+Suppose a polynomial-time algorithm always found an assignment satisfying at least $3/4$ as many constraints as an optimal assignment. On a YES instance it would satisfy at least $3M/4$ constraints. On a NO instance every assignment satisfies at most $M/2$. Simply counting the constraints satisfied by the returned assignment would decide $\mathrm{SAT}$ in polynomial time. The same reasoning works for any fixed guarantee strictly greater than $1/2$. 
+
+
+\section{Hardness of Approximating Maximum Independent Set}
+\label{sec:graph-bound}
+
+Section~\ref{sec:pcp-gap} measured the gap between YES and NO instances by counting satisfied constraints. For the portfolio reduction, we need a gap in the number of vertices one can select in a graph. Chleb\'{i}k and Chleb\'{i}kov\'{a} obtain a gap in the size of an \emph{independent set}, a set of vertices in a graph $G$ with no edge between any two of them. Write $\alpha(G)$ for the size of a largest independent set. Their bound applies even to $4$-regular graphs, in which every vertex has exactly four neighbors.
+
+Their reduction starts from H{\aa}stad's gap for parity equations: in a YES instance some assignment satisfies nearly all the equations, while in a NO instance every assignment satisfies at most slightly more than half \cite[Theorem~5.4]{hastad2001optimal}. They represent each equation by a small graph in which a satisfying assignment lets an independent set include more vertices. Links between these graphs enforce consistency when equations share a variable. The authors bound how many vertices an independent set can contain in each case. If an approximation algorithm were accurate enough, its output on a YES instance would exceed the upper bound for a NO instance. Counting its vertices would then decide the original parity problem \cite{chlebik2006bounded}.
+
+
+\begin{theorem}[Chleb\'{i}k and Chleb\'{i}kov\'{a}, {\cite[Corollary~18]{chlebik2006bounded}}]
+\label{thm:four-regular-hardness}
+Approximating Maximum Independent Set within a factor of $1.0215517$ is NP-hard on $4$-regular graphs.
+\end{theorem}
+
+For Maximum Independent Set, a factor of $\rho\geq 1$ means that the algorithm always returns an independent set of size at least $\alpha(G)/\rho$. We express the published bound as a fraction of $\alpha(G)$ so we can compare it directly with the number of vertices recovered from a portfolio.
+
+
+\begin{corollary}\label{cor:independent-set-target}
+Unless $\mathrm{P}=\mathrm{NP}$, no deterministic polynomial-time algorithm can, on every $4$-regular graph $G$, return an independent set $I$ satisfying $|I|\geq (47/48)\alpha(G)$.
+\end{corollary}
+
+\begin{proof}
+Returning at least $47/48$ of the optimum gives an approximation factor of $48/47$. Since $48/47 < 1.0215517$, such an algorithm would also achieve the guarantee ruled out by Theorem~\ref{thm:four-regular-hardness} unless $\mathrm{P}=\mathrm{NP}$.
+\end{proof}
+
+The \(47/48\) bound from Corollary~\ref{cor:independent-set-target} gives my portfolio proof its target. If a portfolio algorithm could be used to recover that fraction of a maximum independent set, it would contradict the corollary above. To connect the two problems, I first examine how Ebrahimi, Amini, and Liu encode a graph in a covariance matrix. Their reduction starts from $\mathrm{CLIQUE}$ and establishes hardness for exact optimization.
+
+\section{Exact and Approximate Minimum-Variance Portfolio Selection}
+\label{sec:portfolio-question}
+
+In \emph{Cardinality-constrained portfolio optimization with clustering}, Ebrahimi, Amini, and Liu study portfolio selection under a \emph{cardinality constraint} that limits the investor to at most $k$ assets \cite{ebrahimi2026clustering}. The investor must choose which assets to hold and how much to invest in each one. In the special case used in their hardness proof, the constraints determine the weights, so the difficulty lies in selecting the assets.
+
+\subsection{How a Clique Determines Portfolio Variance}
+A \emph{clique} is a set of vertices in which every two distinct vertices share an edge. Given a graph $G$ and an integer $k$, the decision problem $\mathrm{CLIQUE}$ asks whether $G$ contains a clique of size at least $k$. Equivalently, it asks whether we can select exactly $k$ vertices with every pair joined by an edge.
+
+In Lemma~2.1, Ebrahimi, Amini, and Liu prove that cardinality-constrained mean-variance optimization is NP-hard. Their proof reduces $\mathrm{CLIQUE}$ to a special case in which the objective is simply to minimize variance \cite[Appendix~B.1]{ebrahimi2026clustering}. Given a graph $G$ and an integer $k$, they introduce one asset for each vertex. They require the investment weights to sum to $1$, allow at most $k$ holdings, and cap each weight at $1/k$. With fewer than $k$ holdings, even investing the maximum in each would leave part of the budget uninvested. Thus every feasible portfolio holds exactly $k$ assets, each with weight $1/k$. The only decision left is which vertices to select.
+
+The authors give every asset the same individual variance $a$, chosen large enough to make the covariance matrix positive semidefinite. This ensures that every portfolio has nonnegative variance. Two distinct assets have covariance $0$ if their vertices share an edge and covariance $1$ otherwise. For a set $S$ of $k$ selected vertices, let $m(S)$ count the unordered pairs in $S$ that are missing an edge. For a portfolio with weight vector $w$ and covariance matrix $\Sigma$, the variance is $w^\top\Sigma w$. Here, each selected asset has weight $1/k$, so the variance reduces to
+\[
+    \operatorname{Var}(S)=\frac{a}{k}+\frac{2m(S)}{k^2}.
+\]
+The first term comes from the $k$ individual variances. Each missing edge contributes twice to the second term, once for each ordering of its endpoints in the covariance matrix. Hence $G$ contains a $k$-clique if and only if the minimum portfolio variance equals $a/k$. An algorithm that finds the exact minimum can therefore decide $\mathrm{CLIQUE}$.
+
+\subsection{What Changes When We Allow One Percent Error?}
+
+To see what their reduction tells me about approximation, I consider how much the variance increases when the selected vertices are missing a single edge. Suppose a $k$-clique exists. A portfolio whose selected vertices are missing just one edge has variance $a/k+2/k^2$, a factor of $1+2/(ak)$ above the minimum. When $ak\geq 200$, that portfolio is within one percent of optimal. An algorithm with a one-percent guarantee could therefore return it even though a clique was available. The exact reduction detects a single missing edge, but the relative penalty for that edge can be arbitrarily small.
+
+In my reduction, I assign positive covariance to pairs of assets whose vertices share an edge. An independent set then incurs no covariance penalty. In Section~\ref{sec:portfolio-hardness}, I show how to recover a large independent set from a portfolio even when the one-percent allowance permits a few edges among the selected vertices. The bound from Section~\ref{sec:graph-bound} tells us how large that set must be to yield a contradiction.
+
+
+\section{Hardness of Minimizing Portfolio Variance Within 1\%}
+\label{sec:portfolio-hardness}
+
+Let $G=(V,E)$ be a simple $4$-regular graph on $n$ vertices, and let $A$ be its adjacency matrix. Introduce one asset per vertex, set all expected returns equal to zero, and take the covariance matrix to be
+\[
+    \Sigma=dI_n+A, \qquad d=\frac{41}{10}.
+\]
+Thus each asset has individual variance $d$. Two distinct assets have covariance $1$ if their vertices share an edge and $0$ otherwise.
+
+I choose $d=4.1$ to satisfy two bounds. Lemma~\ref{lem:portfolio-covariance} shows that taking $d>4$ makes $\Sigma$ positive definite. Later, when $k=\alpha(G)$, the recovery argument guarantees that at least a fraction $1-d/200$ of the selected vertices survives. To exceed the $47/48$ target from Corollary~\ref{cor:independent-set-target}, we therefore want $d<25/6$. The value $4.1$ lies between these bounds.
+
+\begin{lemma}[Validity of the covariance matrix]
+\label{lem:portfolio-covariance}
+The matrix $\Sigma$ is positive definite and can be constructed in $O(n^2)$ time. Each asset has nonzero covariance with exactly four others.
+\end{lemma}
+
+\begin{proof}
+For any $z\in\mathbb{R}^n$, expanding the squares gives
+\[
+    \sum_{\{i,j\}\in E}(z_i+z_j)^2
+    =4\sum_{i=1}^n z_i^2+2\sum_{\{i,j\}\in E}z_i z_j.
+\]
+Each vertex belongs to exactly four edges, so its square appears four times. The cross terms sum to $z^\top A z$. Consequently,
+\[
+    z^\top\Sigma z
+    =(d-4)\sum_{i=1}^n z_i^2+\sum_{\{i,j\}\in E}(z_i+z_j)^2.
+\]
+If $z\ne 0$, the first term is positive since $d-4=1/10$, and the second is nonnegative. Hence $\Sigma$ is symmetric positive definite and is a valid covariance matrix. Its four nonzero off-diagonal entries in each row correspond to the four neighbors of that vertex. All entries belong to $\{0,1,41/10\}$, so writing the matrix takes $O(n^2)$ time.
+\end{proof}
+
+\begin{lemma}[Variance counts the edges within a selection]
+\label{lem:portfolio-variance}
+Let $S\subseteq V$ have size $k\geq 1$, and let $e(S)$ be the number of edges with both endpoints in $S$. The equal-weight portfolio on $S$ has variance
+\[
+    \operatorname{Var}(S)=\frac{d}{k}+\frac{2e(S)}{k^2}.
+\]
+In particular, the minimum variance among portfolios of this size is $d/k$ if and only if $G$ has an independent set of size $k$.
+\end{lemma}
+
+\begin{proof}
+Let $w_i=1/k$ for $i\in S$ and $w_i=0$ otherwise. In $w^\top\Sigma w$, the $k$ selected diagonal entries each contribute $d/k^2$. Each edge inside $S$ contributes $1/k^2$ from $\Sigma_{ij}$ and another $1/k^2$ from $\Sigma_{ji}$. All other terms vanish. Summing gives the formula. Every selection has variance at least $d/k$, and it attains that value precisely when $e(S)=0$, which is exactly the condition that $S$ be independent.
+\end{proof}
+
+\begin{lemma}[Recovering an independent set]
+\label{lem:portfolio-recovery}
+From any set $S$ of $k$ vertices, one can find in deterministic polynomial time an independent set $I\subseteq S$ with $|I|\geq k-e(S)$.
+\end{lemma}
+
+\begin{proof}
+Start with all of $S$ and scan its internal edges in a fixed order. Whenever both endpoints of the current edge are still present, delete the endpoint with the smaller vertex index. Each of the $e(S)$ edges causes at most one deletion. Once an edge has been processed, at least one of its endpoints is absent for the rest of the scan. The surviving vertices therefore form an independent set, and at least $k-e(S)$ vertices survive. Scanning the adjacency matrix takes $O(n^2)$ time.
+\end{proof}
+
+\begin{theorem}[One-percent portfolio variance bound]
+\label{thm:portfolio-one-percent}
+Unless $\mathrm{P}=\mathrm{NP}$, no deterministic polynomial-time algorithm can, given a rational covariance matrix for $n$ assets and an integer $1\leq k\leq n$, always select exactly $k$ assets whose equal-weight portfolio has variance at most $1.01$ times the minimum among all equal-weight portfolios of $k$ assets. This holds even when all assets have the same expected return and individual variance, and each asset has nonzero covariance with exactly four others.
+\end{theorem}
+
+\begin{proof}
+Suppose such an algorithm exists. We use it to construct a large independent set in any nonempty $4$-regular graph $G$. Form $\Sigma$ as above. By Lemma~\ref{lem:portfolio-covariance}, this is a valid input satisfying all the restrictions in the theorem. For each $k=1,\ldots,n$, run the portfolio algorithm on $(\Sigma,k)$, apply Lemma~\ref{lem:portfolio-recovery} to the returned set $S_k$, and keep the largest independent set obtained. This entire procedure is deterministic and polynomial-time because it makes only $n$ calls, each on an input of polynomial size.
+
+To bound the size of the set we keep, consider the run with $k=\alpha(G)$, the size of a maximum independent set. Trying every size ensures this run occurs even though we do not know $\alpha(G)$. A size-$k$ independent set exists, so Lemma~\ref{lem:portfolio-variance} gives an optimal variance of $d/k$. Applying the same lemma to the returned portfolio and using the assumed guarantee gives
+\[
+    \frac{d}{k}+\frac{2e(S_k)}{k^2}
+    =\operatorname{Var}(S_k)
+    \leq 1.01\,\frac{d}{k}.
+\]
+Subtracting $d/k$ and multiplying by $k^2/2$ yields
+\[
+    e(S_k)\leq \frac{dk}{200}=\frac{41}{2000}k.
+\]
+By Lemma~\ref{lem:portfolio-recovery}, the independent set recovered on this run has size at least
+\[
+    k-e(S_k)\geq \frac{1959}{2000}k
+    >\frac{47}{48}\,\alpha(G),
+\]
+where the strict inequality follows from $1959\cdot48=94032> 94000=47\cdot2000$ and $k=\alpha(G)>0$. The largest set we keep is at least this large. On the empty graph we simply return the empty set. We have therefore obtained a deterministic polynomial-time algorithm that achieves the guarantee ruled out by Corollary~\ref{cor:independent-set-target} unless $\mathrm{P}=\mathrm{NP}$. This proves the theorem.
+\end{proof}
+
+In the portfolios I construct, every asset has the same expected return and individual variance, and each has nonzero covariance with exactly four others. Even these limited relationships are enough to encode the independent-set problem. Any algorithm for equal-weight selection with an arbitrary covariance matrix must also handle these instances. Therefore, unless $\mathrm{P}=\mathrm{NP}$, an investor choosing $k$ equally weighted assets cannot rely on a deterministic polynomial-time algorithm to guarantee variance within $1\%$ of the minimum on every input.
+
+\printbibliography
+
+\end{document}
